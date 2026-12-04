@@ -872,6 +872,35 @@ function withoutApprovedUnrun(message: UIMessage): UIMessage {
   };
 }
 
+/** Check the provider's finish before the SDK can synthesize one at EOF. */
+function modelStream(
+  source: ReadableStream<unknown>,
+  signal: AbortSignal
+): ReadableStream<unknown> {
+  let terminal = false;
+  return cancelledAt(source, signal, (read) => {
+    if (!read.done) {
+      const part = read.value;
+      if (isRecord(part) && (part.type === "finish" || part.type === "error")) {
+        terminal = true;
+      }
+      return read;
+    } else if (terminal) {
+      return read;
+    }
+    // An in-band error follows every delta already read from the provider.
+    return {
+      done: false,
+      value: {
+        type: "error",
+        error: Object.assign(new Error("The model stream was interrupted."), {
+          retryable: true
+        })
+      }
+    };
+  });
+}
+
 /**
  * `model` with every call it makes stopped by `signal` too: the provider's
  * request is aborted when the turn is, beside whatever stops it already
@@ -912,7 +941,7 @@ function stoppedBy<Model>(given: Model, signal: AbortSignal): Model {
               (result as { stream?: unknown }).stream instanceof ReadableStream
                 ? {
                     ...result,
-                    stream: cancelledAt(
+                    stream: modelStream(
                       (result as { stream: ReadableStream<unknown> }).stream,
                       signal
                     )
