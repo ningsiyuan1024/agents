@@ -1,5 +1,213 @@
 # @cloudflare/agents
 
+## 0.35.0
+
+### Minor Changes
+
+- [#3155](https://github.com/cloudflare/agents/pull/3155) [`777a7ee`](https://github.com/cloudflare/agents/commit/777a7ee65986eac36f0bac08e9b4032501103249) Thanks [@ben-reitz](https://github.com/ben-reitz)! - Your code can now watch and drive the browser alongside the model: `CdpConnection` delivers CDP events with `on()` and `waitFor()`, `send()` is typed from `devtools-protocol`, and `Browser`'s new `hostObserver` runs your code in each tab the model uses. Browser sessions also answer page dialogs that used to stall a tab. See [Browse the web](https://developers.cloudflare.com/agents/tools/browser/).
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Experimental harnesses and Channels.
+
+  - Remove the experimental `AiSdkHarness` (`agents/harness/ai-sdk`), with its `createSendMessageTool` and AI SDK conversion exports. Use Think or the Pi harness; to serve an agent through Channels, use `ThinkHarness` from `agents/harness/think`, which takes the same `model` and `tools`; existing `AiSdkHarness` transcripts stay in storage and are not carried over.
+  - `ThinkHarness`: `recovery.maxAttempts` (default 10) counts attempts without progress, `recovery.backoffMs` is removed, a cut-off tool reruns only if marked `recovery: "rerun"`, and tools' `onInputStart`, `onInputDelta` and `onInputAvailable` are no longer called.
+  - `ThinkHarness` tells the model when its tools changed, answers a cut-off call to a removed tool with an error instead of waiting, and emits `prefix-changed` ([#3194](https://github.com/cloudflare/agents/issues/3194)).
+  - `ThinkHarness` takes client tool results only from the turn's owner, runs on AI SDK 6, no longer hangs on an in-band stream error, and no longer corrupts long log entries with emoji ([#3054](https://github.com/cloudflare/agents/issues/3054)).
+  - `ThinkHarness`'s `onRecovery` may return `{ continue, persist }` beside `"continue"` and `"abandon"`, where `persist: false` drops the interrupted reply, and its context carries the turn's `stash()` data as `recoveryData`.
+  - Channels: a surface `key` groups one place's messages, and a reset no longer double-posts an answer ([#3145](https://github.com/cloudflare/agents/issues/3145)).
+  - ThinkHarness retries a turn after a platform transient (a lost connection, a storage reset, an error marked retryable) within its recovery budget unless the app's classifier says `fail` (`classifyContextOverflow` now says `retry` for one), finishes a turn whose recovery gives up like any given-up reply, and names the reply an aborted operation kept (`messageId`).
+  - Channels: a response cut off while a tool's input was still arriving is replaced by its rerun, not posted as cut off.
+  - `ThinkHarness` takes shipped extensions through its `extensions` option. The first is Code Mode, `codemode()` from the new experimental entry `agents/harness/think/extensions`: the model writes one script, and the other tools become functions it calls, each a recorded step with the tool hooks and approvals. `CodemodeSandbox` and `sandboxExecutor` run the scripts in their own Durable Object.
+  - A `ThinkHarness` tool whose `execute` resolves to an async iterable, rather than returning one, does not report progress: its last value is the result, as in the AI SDK.
+  - `ThinkChat` sends its frames to a sub-agent's tabs.
+  - `ThinkHarness` lets a client tool with the name of a server tool replace it for that turn, as `Think` does.
+  - `ThinkHarness`: a stop (`abort`) of a turn that holds an approved tool call it has not started leaves the call `approval-responded`.
+  - `ThinkHarness` traces its model calls and tool runs: new option `tracing` (agent name, span attributes, `storeMessages`, `storeTools`).
+  - `ThinkHarness` takes two of Think's defaults: `recovery.stallTimeoutMs` is `0` (off; it was 120000), and without a `classifyError` hook a 429, a 408, a 5xx or an "overloaded" error from the provider is tried again within the recovery budget. Set `recovery.stallTimeoutMs` to turn the stall timeout on, and return `fail` from `classifyError` to end the turn on such an error.
+  - `ThinkHarness`: of two new messages sent under one id in one call, the first is kept.
+  - `ThinkHarness` ends the turn at a reply whose tool call the model began and did not finish.
+  - `ThinkChat` serves a `ThinkHarness` app's tabs through the chat module that serves Think and AIChatAgent: a failed request ends with the error's text, a tab that was away is told how its request ended, a tab that reconnects after a restart is replayed what the reply stored, another tab gets one clear, and a tab's request is no longer an operation once it has ended.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Storage limits and `agents/streams`.
+
+  - Agents now store up to 8 MB in one SQLite row (was 2 MB), as production allows. Event-log replay, Sessions search and `getAgentToolChunks` now page by size (16 MiB per frame or reply); a caller of `getAgentToolChunks` reads the rest by passing the last `afterSequence` until a call returns no chunks. Local development needs workerd 1.20260930 or later: `wrangler` 4.145.0+ and `@cloudflare/vitest-plugin` 1.9.1+; older local runtimes fail large writes with `SQLITE_TOOBIG`. See [Adding to an existing project](https://developers.cloudflare.com/agents/getting-started/add-to-existing-project/).
+  - `ROW_MAX_BYTES` and `enforceRowSizeLimit` are removed from `agents/chat` (use `ROW_VALUE_BYTES`).
+  - An oversized callable result answers with an error, an oversized chat message list is logged instead of sent, and oversized state or SQL throws a `SqlError` naming the limit ([#2991](https://github.com/cloudflare/agents/issues/2991), [#3050](https://github.com/cloudflare/agents/issues/3050), [#3063](https://github.com/cloudflare/agents/issues/3063)).
+  - `agents/streams` takes an optional `name` (experimental) and validates its arguments ([#3062](https://github.com/cloudflare/agents/issues/3062)).
+
+- [#3619](https://github.com/cloudflare/agents/pull/3619) [`88743c3`](https://github.com/cloudflare/agents/commit/88743c30de0805f680fae3d7d61a93466ef2bc42) Thanks [@msmps](https://github.com/msmps)! - Add experimental `agents/observability/pi`: `piTracing()` records a pi-durable harness's runs, model requests and tool calls as OpenTelemetry GenAI spans, sent to the `otlp` binding, and `PiHarness` takes it as its `tracing` option, with the factory's options passed through the new `instrument`.
+
+- [#3509](https://github.com/cloudflare/agents/pull/3509) [`bb20240`](https://github.com/cloudflare/agents/commit/bb20240f100d84b86ae4f369845a429ea4aa53cd) Thanks [@github-actions](https://github.com/apps/github-actions)! - Upgrade the OpenCode harness and `agents/models/opencode` to opencode 2.4.3; upgrade `@opencode/sdk` and `@opencode/plugin` to 2.2.3 or a later 2.x at the same time, and set `models: { fetch: false, snapshot: false }` when your models come from `ai.plugin` (OpenCode's bundled model catalog doesn't fit in the object's memory) and, on 2.4.0 or later, `config: { automations: false }` (automations don't run in a Durable Object yet). OpenCode migrates its tables on first start and can't be rolled back.
+
+- [#3846](https://github.com/cloudflare/agents/pull/3846) [`e5e8c0a`](https://github.com/cloudflare/agents/commit/e5e8c0a48ed98889d7f88fe2636688c1487f09fa) Thanks [@ben-reitz](https://github.com/ben-reitz)! - Move to [Pi 1.8.0](https://github.com/earendil-works/pi/releases/tag/v1.8.0): the optional `@earendil-works/chord`, `pi-ai`, `pi-durable`, `pi-schema` and `pi-telemetry` peer ranges are now `~1.8.0`, and the `agents` CLI bundles `@earendil-works/pi-tui` 1.8.0. See [Pi harness](https://github.com/cloudflare/agents/blob/main/docs/agents/harnesses/pi.md).
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Sessions.
+
+  - Sessions resolves what the model sees from the newest message back: compaction overlays apply at any length, reads cost what they return, and deleting messages keeps overlays applying ([#2871](https://github.com/cloudflare/agents/issues/2871)). Behaviour changes: `addCompaction()` throws on anchors that can never apply, overlapping hand-written overlays resolve to the one ending later, and reads that start at the root throw past 200,000 visible messages. Existing overlays are carried forward on start. See [Sessions](https://developers.cloudflare.com/agents/api-reference/sessions/#compaction).
+  - A cold start of a large chat reads far fewer rows: about 20,000 instead of about 55,000 for 5,000 messages, and about 40,000 instead of 260,000 to 390,000 for 50,000.
+  - Sessions takes an optional `name` (experimental).
+  - Long compacted chats no longer send raw history, long sessions load, and search handles large messages and long texts ([#3056](https://github.com/cloudflare/agents/issues/3056), [#3075](https://github.com/cloudflare/agents/issues/3075), [#3124](https://github.com/cloudflare/agents/issues/3124), [#3084](https://github.com/cloudflare/agents/issues/3084)).
+  - A request no longer fails with "web_search_call was provided without its required reasoning item" ([#3090](https://github.com/cloudflare/agents/issues/3090)).
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Experimental `agents/tasks` API changes. See [Tasks](https://github.com/cloudflare/agents/blob/main/docs/agents/tasks.md#inspection-and-control).
+
+  - Snapshots and receipts carry `status` (was `state`), `TaskRunState` is now `TaskStatus`, `failed` is now `error`, `cancelled` is now `aborted`, and `waiting` is now `pending` with `waitReason` and `wakeAt`; stored runs are migrated.
+  - `cancel()` settles a run `aborted` at once, and `tasks.run()` throws `TaskInputConflictError` when a reused `runId` or `idempotencyKey` has a different input.
+  - Tasks takes an optional `name` for more than one Tasks per object.
+  - A run is recovered within seconds of a reset, or 30 seconds after a transient platform failure ([#3066](https://github.com/cloudflare/agents/issues/3066)).
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Think.
+
+  - Scheduled tasks from `getScheduledTasks()` move to new storage, and existing task rows migrate forward on first start. `getScheduledTasksScope()` is removed: a sub-agent now arms its own declared tasks, and its root wakes it. See [Scheduled tasks](https://developers.cloudflare.com/agents/api-reference/think/#scheduled-tasks).
+  - Experimental `agents/context`: `freezeSystemPrompt`, `refreshSystemPrompt` and `reminder` moved from `ContextBlocks` to the new `Context`, `ContextBlocks` no longer takes a prompt store, prompt stores are only read, turns keep their first system prompt, and `set_context` blocks are not echoed back. In Think, `this.context` is that `Context`: it takes every call `ContextBlocks` took, so code that annotated it as `ContextBlocks` changes the annotation to `Context`.
+  - Messenger replies: `messengerReplySnapshot`, `parseMessengerReplySnapshot`, `MessengerReplySnapshot`, `MESSENGER_REPLY_FIBER_NAME`, `DeliveryTag` and `defaultDeliveryTag` are removed, `messengerReplyRecoveryMode()` takes a stage, `ThinkMessengerRuntime` no longer has `handleFiberRecovery()`, `hasLiveReply()`, `initialReplySnapshot()` or `executeLiveReply()`, and `deliverMessengerReply()` takes `onStage` instead of `checkpoint`, `fiber` and `snapshotThread`; a reply cut off by a reset answers again or apologizes, and replies a reset left open in think@0.24.0 are carried forward.
+  - `submitMessages` stores messages whole up to 16 MiB.
+  - `deliverNotice` works before the first webhook.
+  - Sandboxed extensions work in sub-agents and enforce `permissions.network` when the Worker re-exports `HostBridgeLoopback` ([#3173](https://github.com/cloudflare/agents/issues/3173)).
+  - With `contextOverflow.proactive` on AI SDK 6, the steps after the guard compacted send the compacted history.
+  - `@cloudflare/think/extensions` no longer exports `createBridgeProvider`, `ExtensionContextBridge` or `ExtensionWritableBridge`, and `ExtensionManager.getHookSubscribers()` now throws an error telling the caller to delete the call, because Think runs an extension's hooks itself on every turn.
+  - A durable-pause action whose async `approval` predicate takes longer than its `timeoutMs` leaves no unhandled promise rejection behind.
+  - A submission whose `onChatRecovery` throws after a restart ends `error`.
+  - New: a tool marked `recovery: "rerun"` runs again when a restart cut its call off. Without it a cut-off call is reported to the model as interrupted and is not run again, as in 0.24. See [A server tool a restart cut off](https://developers.cloudflare.com/agents/api-reference/think/#a-server-tool-a-restart-cut-off).
+  - A reply that continued after a client tool result, an approval or a durable pause's outcome is stored as one assistant message; it was stored as two, and the text no longer moves to a second message when the turn ends.
+  - A tool that finishes after the tab that started it closed keeps its result; it was stored as interrupted.
+  - A recovered turn keeps its request id and ends once: a client is sent one final frame for it, under the id it sent.
+  - A submission waiting behind a running turn reads `pending` until its own turn starts, as documented.
+  - `cancelSubmission()` reports `messagesApplied: false` for a submission that wrote nothing, also when a message with the same id was already in the conversation.
+  - After an upgrade in the middle of a streaming reply, Think keeps the text already streamed and continues the reply under the same request id; a submission's reply continues under its submission id.
+  - `StepConfig` (what `beforeStep` returns) is typed with every field of a step again: `providerOptions`, `toolChoice`, `activeTools`, `messages` and the rest. With AI SDK v7 the type held only `model`, so returning the others did not typecheck although they worked.
+  - `beforeToolCall` is given the step's index as `stepNumber`.
+  - The upgrade path for the workflow-notification table that 0.20.0 had already retired is removed, as 0.24.0 planned. An agent last started before 0.20.0 must start once on a release from 0.20.0 to 0.24.0 before this one, or its undelivered workflow notifications are not sent.
+  - A recovered turn that continues a cut-off reply is traced with `continuation: true` and the request id the client sent.
+  - A `Think` trace no longer has the `clear_previous_chat_state`, `load_chat_history`, `persist_chat_request_context`, `schedule_agent_alarm`, `initialize_fiber`, `persist_fiber_snapshot` and `finalize_fiber` spans (their steps are gone); `prepare_agent` is beside `chat_turn`, not under it, and no span carries `cloudflare.agents.turn.status`. See [What a Think trace shows](https://github.com/cloudflare/agents/blob/main/docs/agents/observability.md#what-a-think-trace-shows).
+  - A chat that holds a stored system message answers again: the message is sent to the model with the agent's instructions (`saveMessages` with a system message on Think, `session.reset(handoff)` on `ThinkHarness`). A browser request that carries a system message is refused.
+  - After a restart in the middle of a reply, the tab that sent the request shows the whole recovered reply; it lost the part streamed before the restart, and a sub-agent's tab stayed `streaming`.
+  - `inspectSubmission()` reads `completed` or `aborted` as soon as the submission's turn has ended, also while `onChatResponse` still runs.
+  - A `chat()` call whose model call fails before it streams and is tried again inside the turn ends with `onDone` and the reply; it ended with `onInterrupted` and the caller never got the reply. `onInterrupted` still follows a reply cut after part of it was streamed. See [Sub-agents](https://developers.cloudflare.com/agents/api-reference/think/sub-agents/).
+  - A chat request delivered a second time under the same request id while its reply still streams no longer starts a second reply. One delivered after the reply ended is answered again, as before.
+  - When recovery gives a reply up, `onChatError` and `onChatResponse` are called, with the provider's last error or, when no model call failed, the configured `terminalMessage`.
+  - A messenger reply posted after a restart (the rest of the answer, or the apology for an interrupted one) whose post the platform fails is still not sent again, but the thread now gets the messenger's error text once instead of nothing.
+  - An agent reset (not a deploy) in the middle of a `ThinkWorkflow` `step.prompt()` turn no longer leaves the workflow waiting: the turn finishes after the reset and the workflow is told. A workflow 0.24.0 already left waiting this way is not repaired by the upgrade.
+  - A durable pause that has waited for its approval longer than `actionPendingApprovalTtlMs` (30 days by default) is dropped when the agent starts; 0.24 kept such a pause across a restart.
+  - A generator tool that throws after yielding progress is stored with its error only; 0.24 also kept the last progress value on the stored part.
+
+### Patch Changes
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Agent tools and sub-agents.
+
+  - `Think.startAgentToolRun` takes an optional `signal`.
+  - A run cut off by a parent reset re-attaches to its child and ends once, or `interrupted` after 2 s, and a throwing `onAgentToolFinish` goes to `onError`.
+  - A run whose child cannot stay up ends `error`, and a detached run without progress ends `interrupted`, not `running` ([#3073](https://github.com/cloudflare/agents/issues/3073), [#2467](https://github.com/cloudflare/agents/issues/2467)).
+  - A given-up detached run is no longer re-armed forever, and `onMilestones` gets a milestone reached before finishing ([#2769](https://github.com/cloudflare/agents/issues/2769), [#3278](https://github.com/cloudflare/agents/issues/3278)).
+  - Runs wait for their child's recovery and start in order, and aged-media eviction runs for every sub-agent ([#3024](https://github.com/cloudflare/agents/issues/3024), [#3144](https://github.com/cloudflare/agents/issues/3144), [#2974](https://github.com/cloudflare/agents/issues/2974)).
+  - Many sub-agents started at once no longer stall, and their work resumes when the root restarts ([#3077](https://github.com/cloudflare/agents/issues/3077), [#3014](https://github.com/cloudflare/agents/issues/3014), [#3086](https://github.com/cloudflare/agents/issues/3086)).
+  - Sub-agents work under a jurisdiction, keep socket frames in order, and no longer reset their tree's storage when upgrading old chat tables ([#3085](https://github.com/cloudflare/agents/issues/3085), [#3181](https://github.com/cloudflare/agents/issues/3181), [#3215](https://github.com/cloudflare/agents/issues/3215), [#3192](https://github.com/cloudflare/agents/issues/3192)).
+  - An `AIChatAgent` agent-tool run is its chat turn: one durable run, so a reset of the child resumes it and a cancel ends it at once, and runs a released version kept, or that were in flight across the upgrade, carry on.
+  - When a run's child resets right after the run ends and cannot answer at once, the parent asks for the run's result again, within the re-attach budgets.
+  - Progress and milestone frames from a sub-agent's `reportProgress` now reach the parent's clients live, with the default delivery and with `eventDelivery: "terminal"`, as [Report progress and milestones](https://developers.cloudflare.com/agents/api-reference/agent-tools/#report-progress-and-milestones) describes.
+  - A tab that reconnects while a sub-agent runs is shown the chunks sent while it was away and the reply a sub-agent recovered after its own restart (the run completes instead of ending `error`), and a tab opened after the parent restarted is replayed the run, where it was replayed nothing.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Stored chat messages.
+
+  - A new message sent while a reply waits on a client tool or an approval is answered with the pending call failed first (`chat:transcript:repaired`), so the model sees it. On ai-chat 0.12, with a client tool waiting, that message's turn ended in an error with no reply; with an approval waiting, the call stayed pending and was left out of what the model was sent.
+  - `continueLastTurn()` while the latest reply waits on a client tool or an approval is skipped (`reason: "awaiting-client"`) and leaves the call waiting. Before, on Think it called the model again and the waiting call ended as an error; on `AIChatAgent` it returned an error.
+  - Stored parts keep metadata, file names and steering messages, and a finished streaming tool stays in later turns ([#3143](https://github.com/cloudflare/agents/issues/3143), [#3145](https://github.com/cloudflare/agents/issues/3145)).
+  - A repeated tool result is a no-op, an early approval keeps the final input, and a failed store reaches `onChatResponse` as `error` ([#2981](https://github.com/cloudflare/agents/issues/2981)).
+  - With `maxPersistedMessages`, a tab that still shows messages the limit removed no longer brings them back when it sends its next message.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Chat recovery.
+
+  - Recovery work units (`maxRecoveryWork`, `ctx.work`) now count ten stored chunks each. See [Recovery work units](https://developers.cloudflare.com/agents/api-reference/chat-agents/#recovery-work-units).
+  - Rate-limit, transient and overflow errors are recognised without `classifyChatError`, and recovery honours `Retry-After` (up to 60 s). For an `AIChatAgent` this needs the provider's error to fail the stream: a response from `toUIMessageStreamResponse()` with its default error text still ends the turn, and so does an error thrown out of `onChatMessage`, as in 0.12. See [Stream recovery](https://developers.cloudflare.com/agents/api-reference/chat-agents/#stream-recovery).
+  - An interrupted turn is skipped if the conversation moved on, else answered or continued once, and requests behind it run afterwards in order ([#2922](https://github.com/cloudflare/agents/issues/2922)).
+  - An interrupted turn that left no reply answers the latest question when later questions were stored behind its own, where recovery skipped it and left every one of them unanswered.
+  - A reply `AIChatAgent` continues after a mid-stream cut is no longer repeated from the start by OpenAI and Workers AI models, or refused by Claude 4.6 and later: for that turn `this.messages` ends in a user message (id `cf_continue_checkpoint`) asking the model to carry on, which is never stored or sent to a tab.
+  - Long conversations are no longer sealed with `work_budget_exceeded` ([#3055](https://github.com/cloudflare/agents/issues/3055)).
+  - A stop during recovery always ends the request `aborted`, and the next message no longer waits out its backoff ([#3027](https://github.com/cloudflare/agents/issues/3027)).
+  - A rebuilt reply no longer repeats parts, and a tool that only reported progress before a reset is reported interrupted ([#2979](https://github.com/cloudflare/agents/issues/2979)).
+  - An agent-tool run on a sub-agent whose chat recovery gave up before running a turn ends `error`.
+  - `chatRecovery.stableTimeoutMs` is deprecated and has no effect: a recovered turn is the next attempt of the turn's own run, so there is no wait for a stable chat before it continues.
+  - An `AIChatAgent` turn that is recovered keeps its request id and ends once: a tab gets one end for it.
+  - `saveMessages` and `continueLastTurn` resolve once recovery has finished the turn, with how it ended, instead of with `reason: "interrupted"`.
+  - `onError` hears of an `onChatMessage` failure once per turn, where a recovered `continueLastTurn` reported it twice.
+  - Recovery no longer calls an overridden `continueLastTurn` or `waitUntilStable`: an interrupted turn is retried or continued as attempts of its own run, and `AIChatAgent` warns once at start when a subclass overrides `continueLastTurn` (decide recovery in `onChatRecovery`).
+  - When a recovered `AIChatAgent` reply is waiting on a client tool or approval, its recovery ends at once with `chat:recovery:skipped` and reason `awaiting_client_interaction`, and the client's answer starts an ordinary continuation.
+  - In that case tabs are sent `cf_agent_chat_recovering` off before `cf_agent_message_updated`.
+  - A stalled `AIChatAgent` stream whose recovery `onChatRecovery` declines sends tabs `cf_agent_chat_recovering` on and then off.
+  - A turn cut off before the upgrade is carried onto the new chat module under its request id, with the recovery budget of a new turn.
+  - A stopped reply that was waiting to be retried is stored before the next request's question, and every tab is told the request ended.
+  - A `Think` turn that makes no progress for `chatRecovery.noProgressTimeoutMs` during recovery is given up with `no_progress_timeout`.
+  - A clear while a request waits to be tried again ends that request on every tab, with outcome `aborted`.
+  - A recovery that a clear of the chat ends is reported as `chat:recovery:skipped` with reason `cleared`; the previous release reported it as `chat:recovery:failed`, or as `chat:recovery:skipped` with reason `conversation_changed` when the clear came right after a reset had cut the recovery attempt.
+  - A message queued behind a streaming `AIChatAgent` reply is answered after a deploy or restart cuts that reply; on 0.12 it was stored and never got a reply of its own. A message queued on 0.12 at the moment the upgrade lands is still stored without a reply.
+  - Think: a client tool's result or an approval that the tab sends just after its reply stalled is kept, also when the agent restarts again before the reply is recovered, and the recovered reply continues with it, where the call stayed open and the reply was not continued.
+  - An approval or a denial sent while the reply that asked for it is still streaming is kept when the agent restarts before that reply is stored, where it was lost: the call went back to waiting for approval, or (Think, sometimes) ended as an error, and the tool never ran.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Chat turns.
+
+  - **Upgrade `agents`, `@cloudflare/ai-chat` and `@cloudflare/think` together.** `agents/chat` is internal support for `@cloudflare/ai-chat` and `@cloudflare/think`, and its exports are not kept between releases: `@cloudflare/ai-chat` and `@cloudflare/think` require `agents` 0.35.0 or later, and an older pairing fails at bundle time with a missing export.
+  - An agent created on the previous release has its storage migrated in place at its first start on this one, once. See [Upgrading from @cloudflare/ai-chat 0.12](https://github.com/cloudflare/agents/blob/main/docs/agents/chat-agents.md#upgrading-from-cloudflareai-chat-012) and [Upgrading Think from 0.24](https://github.com/cloudflare/agents/blob/main/docs/think/index.md#upgrading-from-024).
+  - Rolling back to the previous release after this one has run is not supported.
+  - A message sent while a turn runs is stored when its own turn starts, so the transcript reads `U1, A1, U2, A2`.
+  - Waiting messages are dropped only by a clear, and a cancelled or superseded one stays so across a restart ([#2928](https://github.com/cloudflare/agents/issues/2928)).
+  - A stop also drops waiting auto-continuations, an `aborted` result carries `reason: "stopped"` or `"interrupted"`, and an `autoContinue` tool result answered just before a restart still continues the reply ([#3101](https://github.com/cloudflare/agents/issues/3101), [#3142](https://github.com/cloudflare/agents/issues/3142)).
+  - New events: `chat:request:failed`, `chat:stream:stalled`, `chat:continuation:dropped`, and Think's `tool:result`, `tool:approval`, `message:cancel`.
+  - A tool answer that arrives while a continuation runs schedules the next continuation, which starts one coalesce window after the running reply ends; a stop that drops it reports its own request id.
+  - A tab that asks to resume right after answering a client tool is told to wait for the continuation, even when the answer is still being stored.
+  - A resume request that names several requests gets the end of each one that ended, not only the newest, also when the tab is parked on a continuation or offered a pending error.
+  - A tab that answers a tool call is no longer sent its continuation's end a second time when the continuation ends before the tab acknowledges the offer.
+  - After a tool answer or an approval, the continuation's chunks reach each tab once, live, the tab that answered included.
+  - An `AIChatAgent` request whose `onChatMessage` returns no response ends with `outcome: "skipped"`.
+  - An `AIChatAgent` turn that recovery gives up on reports its end to `onChatResponse` once, with `status: "error"` and the terminal message, after `onExhausted`.
+  - `AIChatAgent` turns store their messages directly, so a `persistMessages` override no longer sees a turn's writes.
+  - A request context over the row budget is not kept in memory.
+  - A tab that reconnects learns how a request ended by naming it in its resume request, as the client does; a tab that names none is told of the newest end only when it was an error.
+  - A reply that completed is kept as stored, and `Think` leaves the reasoning it ends in out of the model request only; a reply cut off in its reasoning is still removed. See [Reasoning at the end of a reply](https://github.com/cloudflare/agents/blob/main/docs/agents/client-tools-continuation.md#reasoning-at-the-end-of-a-reply).
+  - A client that reconnects after a reply ended in an error is sent the stored messages, which hold the partial reply, and then the error; the reply's chunks are not replayed.
+  - A chat turn on an agent that is already running costs less SQL than on the previous release, and the same from 1 to 500 turns: about 60 statements and 56 rows read on `AIChatAgent` (was 99 and 78), about 64 and 54 on `Think` (was 84 and 71); an agent's start with its first turn costs less too.
+  - Think's Workers and React tests, `AIChatAgent` and the React hooks pass on the current AI SDK 7.x releases (`ai` 7.0.187 and `@ai-sdk/react` 4.0.192 when measured); Think's recorded messenger replays were not run on them. On them think 0.24 leaves a paused `execute` execution `input-available` after an approval or a rejection and fails `chat()` client tools over RPC.
+  - `AIChatAgent` traces each turn: one `invoke_agent` span for each `onChatMessage` call, with the turn's attributes, and a model call wrapped with `wrapAISDK` nests under it instead of opening its own. See [What an AIChatAgent trace shows](https://github.com/cloudflare/agents/blob/main/docs/agents/observability.md#what-an-aichatagent-trace-shows).
+  - `AIChatAgent` no longer opens the `clear_previous_chat_state`, `restore_chat_request_context` and `initialize_resumable_stream` spans (their steps are gone), and its turn spans carry no `cloudflare.agents.turn.generation`; `persist_chat_result` covers storing the reply only.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Clients.
+
+  - `useAgent` and `AgentClient` wait up to 15 s for the handshake (was 4 s) and spread their reconnects.
+  - A tab joining a running reply gets live chunks, and each request's end once, also after a stop or reconnect ([#2703](https://github.com/cloudflare/agents/issues/2703), [#3068](https://github.com/cloudflare/agents/issues/3068), [#3074](https://github.com/cloudflare/agents/issues/3074), [#3135](https://github.com/cloudflare/agents/issues/3135), [#3064](https://github.com/cloudflare/agents/issues/3064)).
+  - A request's end is sent once to a socket, and a tab that asks to resume a request whose end it already has is told there is nothing to resume.
+  - A tab that opens a sub-agent's chat while a reply streams no longer shows a chunk of the reply as a second message.
+  - After a reconnect, `useAgentChat` shows an accepted turn as busy, and Stop cancels it ([#2741](https://github.com/cloudflare/agents/issues/2741)).
+  - A client reconnecting to a sub-agent before its old socket closed gets frames ([#2709](https://github.com/cloudflare/agents/issues/2709)).
+  - After a sub-agent's reply is recovered from an interruption, the chat shown in a tab that stayed connected to it matches the stored reply without a reload.
+  - While a reply is recovered after the connection dropped, `useAgentChat` no longer reports the `error` status or calls `onError`; it reports them only if the reply cannot be resumed.
+  - A sub-agent's `connection.setState()` holds across the next message on the same connection.
+  - While a reply is recovered after an interruption, `useAgentChat` shows it as one message while it streams; with current AI SDK versions it showed a second message until the reply ended.
+  - After a chat is cleared, `useAgentChat` reports `ready`; a failed reply's `error` status stayed after the clear.
+  - With current AI SDK versions, `useAgentChat` keeps reporting a failed reply as `error` after a reconnect finds nothing to resume, and reports `submitted` for a message sent while such a check ends; it reported `ready` in both cases.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Schedules, jobs and workflows.
+
+  - Work cut off by a reset resumes within 5 s instead of 30, and survives a dropped alarm ([#3028](https://github.com/cloudflare/agents/issues/3028), [#2977](https://github.com/cloudflare/agents/issues/2977)).
+  - A failing job no longer retries forever and reaches its `onJobError` ([#3022](https://github.com/cloudflare/agents/issues/3022), [#3023](https://github.com/cloudflare/agents/issues/3023), [#3032](https://github.com/cloudflare/agents/issues/3032), [#3025](https://github.com/cloudflare/agents/issues/3025), [#3007](https://github.com/cloudflare/agents/issues/3007)).
+  - Jobs and `getSchedule()` work in sub-agents, and `destroy()` from a scheduled callback sticks ([#3012](https://github.com/cloudflare/agents/issues/3012), [#3020](https://github.com/cloudflare/agents/issues/3020), [#3083](https://github.com/cloudflare/agents/issues/3083)).
+  - A crashing fiber recovery hook no longer takes the agent down ([#2970](https://github.com/cloudflare/agents/issues/2970)).
+  - An agent's trace no longer has the `schedule_agent_alarm`, `initialize_fiber`, `persist_fiber_snapshot` and `finalize_fiber` spans (their steps are gone).
+  - `AgentWorkflow` runs and stubs survive an Agent reset, and `approveWorkflow()` and `rejectWorkflow()` skip an overridden `sendWorkflowEvent()` ([#3052](https://github.com/cloudflare/agents/issues/3052), [#2978](https://github.com/cloudflare/agents/issues/2978)).
+  - `deleteSubAgent()` and a sub-agent's `destroy()` now empty the sub-agent's storage, and its own sub-agents' storage, on deployed Workers.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - MCP, email and models.
+
+  - The MCP client checks server URLs like `web_fetch`, refusing more private addresses, `.internal` names and URLs with credentials.
+  - The MCP RPC transport and `getAgentByName` recover from an Agent reset ([#2978](https://github.com/cloudflare/agents/issues/2978)).
+  - `replyToEmail()` no longer adds a second `Re:` ([#3207](https://github.com/cloudflare/agents/issues/3207)).
+  - `agents/models/pi-ai`: an `AbortError` from `onResponse` on Anthropic stops a fallback chain.
+
+- [#3846](https://github.com/cloudflare/agents/pull/3846) [`e5e8c0a`](https://github.com/cloudflare/agents/commit/e5e8c0a48ed98889d7f88fe2636688c1487f09fa) Thanks [@ben-reitz](https://github.com/ben-reitz)! - On Pi 1.8, the Pi session store migrates when it opens (an earlier Pi refuses a migrated store, so roll forward), and Pi refuses an empty `operationId` or one with a lone surrogate or NUL. See [Pi harness](https://github.com/cloudflare/agents/blob/main/docs/agents/harnesses/pi.md).
+
+- [#3936](https://github.com/cloudflare/agents/pull/3936) [`ee8134a`](https://github.com/cloudflare/agents/commit/ee8134a47deffc0bca337c29b1fe5bff222f2d1e) Thanks [@mattzcarey](https://github.com/mattzcarey)! - `ThinkHarness` tells the model a thrown tool's error as `Error: <message>` in the turn it was thrown, as Think 0.24 did; the stored message part keeps the message alone.
+
+- [#3912](https://github.com/cloudflare/agents/pull/3912) [`37e7355`](https://github.com/cloudflare/agents/commit/37e7355e7a10efc631e2926f172e2d509b96d40d) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Voice: when a model provider reports a stream error as a plain object, its text no longer reaches a voice client's error frame on newer AI SDK 7 releases; the client gets the generic stream error, as on earlier ones. An error thrown as an `Error` or sent as a string keeps its message.
+
+- [#3538](https://github.com/cloudflare/agents/pull/3538) [`345f799`](https://github.com/cloudflare/agents/commit/345f799d37fcd02eded4aabae8b90ebc2461bc4c) Thanks [@github-actions](https://github.com/apps/github-actions)! - Fix x402 payment caps, affordable-offer selection and UTF-8 tokens with Latin-1 fallback; with `@x402/core` 2.23+ users must upgrade `@x402/core` and `@x402/evm` together.
+
 ## 0.34.1
 
 ### Patch Changes

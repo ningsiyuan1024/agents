@@ -1,5 +1,100 @@
 # @cloudflare/ai-chat
 
+## 0.12.4
+
+### Patch Changes
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Agent tools and sub-agents.
+
+  - `Think.startAgentToolRun` takes an optional `signal`.
+  - A run cut off by a parent reset re-attaches to its child and ends once, or `interrupted` after 2 s, and a throwing `onAgentToolFinish` goes to `onError`.
+  - A run whose child cannot stay up ends `error`, and a detached run without progress ends `interrupted`, not `running` ([#3073](https://github.com/cloudflare/agents/issues/3073), [#2467](https://github.com/cloudflare/agents/issues/2467)).
+  - A given-up detached run is no longer re-armed forever, and `onMilestones` gets a milestone reached before finishing ([#2769](https://github.com/cloudflare/agents/issues/2769), [#3278](https://github.com/cloudflare/agents/issues/3278)).
+  - Runs wait for their child's recovery and start in order, and aged-media eviction runs for every sub-agent ([#3024](https://github.com/cloudflare/agents/issues/3024), [#3144](https://github.com/cloudflare/agents/issues/3144), [#2974](https://github.com/cloudflare/agents/issues/2974)).
+  - Many sub-agents started at once no longer stall, and their work resumes when the root restarts ([#3077](https://github.com/cloudflare/agents/issues/3077), [#3014](https://github.com/cloudflare/agents/issues/3014), [#3086](https://github.com/cloudflare/agents/issues/3086)).
+  - Sub-agents work under a jurisdiction, keep socket frames in order, and no longer reset their tree's storage when upgrading old chat tables ([#3085](https://github.com/cloudflare/agents/issues/3085), [#3181](https://github.com/cloudflare/agents/issues/3181), [#3215](https://github.com/cloudflare/agents/issues/3215), [#3192](https://github.com/cloudflare/agents/issues/3192)).
+  - An `AIChatAgent` agent-tool run is its chat turn: one durable run, so a reset of the child resumes it and a cancel ends it at once, and runs a released version kept, or that were in flight across the upgrade, carry on.
+  - When a run's child resets right after the run ends and cannot answer at once, the parent asks for the run's result again, within the re-attach budgets.
+  - Progress and milestone frames from a sub-agent's `reportProgress` now reach the parent's clients live, with the default delivery and with `eventDelivery: "terminal"`, as [Report progress and milestones](https://developers.cloudflare.com/agents/api-reference/agent-tools/#report-progress-and-milestones) describes.
+  - A tab that reconnects while a sub-agent runs is shown the chunks sent while it was away and the reply a sub-agent recovered after its own restart (the run completes instead of ending `error`), and a tab opened after the parent restarted is replayed the run, where it was replayed nothing.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Stored chat messages.
+
+  - A new message sent while a reply waits on a client tool or an approval is answered with the pending call failed first (`chat:transcript:repaired`), so the model sees it. On ai-chat 0.12, with a client tool waiting, that message's turn ended in an error with no reply; with an approval waiting, the call stayed pending and was left out of what the model was sent.
+  - `continueLastTurn()` while the latest reply waits on a client tool or an approval is skipped (`reason: "awaiting-client"`) and leaves the call waiting. Before, on Think it called the model again and the waiting call ended as an error; on `AIChatAgent` it returned an error.
+  - Stored parts keep metadata, file names and steering messages, and a finished streaming tool stays in later turns ([#3143](https://github.com/cloudflare/agents/issues/3143), [#3145](https://github.com/cloudflare/agents/issues/3145)).
+  - A repeated tool result is a no-op, an early approval keeps the final input, and a failed store reaches `onChatResponse` as `error` ([#2981](https://github.com/cloudflare/agents/issues/2981)).
+  - With `maxPersistedMessages`, a tab that still shows messages the limit removed no longer brings them back when it sends its next message.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Chat recovery.
+
+  - Recovery work units (`maxRecoveryWork`, `ctx.work`) now count ten stored chunks each. See [Recovery work units](https://developers.cloudflare.com/agents/api-reference/chat-agents/#recovery-work-units).
+  - Rate-limit, transient and overflow errors are recognised without `classifyChatError`, and recovery honours `Retry-After` (up to 60 s). For an `AIChatAgent` this needs the provider's error to fail the stream: a response from `toUIMessageStreamResponse()` with its default error text still ends the turn, and so does an error thrown out of `onChatMessage`, as in 0.12. See [Stream recovery](https://developers.cloudflare.com/agents/api-reference/chat-agents/#stream-recovery).
+  - An interrupted turn is skipped if the conversation moved on, else answered or continued once, and requests behind it run afterwards in order ([#2922](https://github.com/cloudflare/agents/issues/2922)).
+  - An interrupted turn that left no reply answers the latest question when later questions were stored behind its own, where recovery skipped it and left every one of them unanswered.
+  - A reply `AIChatAgent` continues after a mid-stream cut is no longer repeated from the start by OpenAI and Workers AI models, or refused by Claude 4.6 and later: for that turn `this.messages` ends in a user message (id `cf_continue_checkpoint`) asking the model to carry on, which is never stored or sent to a tab.
+  - Long conversations are no longer sealed with `work_budget_exceeded` ([#3055](https://github.com/cloudflare/agents/issues/3055)).
+  - A stop during recovery always ends the request `aborted`, and the next message no longer waits out its backoff ([#3027](https://github.com/cloudflare/agents/issues/3027)).
+  - A rebuilt reply no longer repeats parts, and a tool that only reported progress before a reset is reported interrupted ([#2979](https://github.com/cloudflare/agents/issues/2979)).
+  - An agent-tool run on a sub-agent whose chat recovery gave up before running a turn ends `error`.
+  - `chatRecovery.stableTimeoutMs` is deprecated and has no effect: a recovered turn is the next attempt of the turn's own run, so there is no wait for a stable chat before it continues.
+  - An `AIChatAgent` turn that is recovered keeps its request id and ends once: a tab gets one end for it.
+  - `saveMessages` and `continueLastTurn` resolve once recovery has finished the turn, with how it ended, instead of with `reason: "interrupted"`.
+  - `onError` hears of an `onChatMessage` failure once per turn, where a recovered `continueLastTurn` reported it twice.
+  - Recovery no longer calls an overridden `continueLastTurn` or `waitUntilStable`: an interrupted turn is retried or continued as attempts of its own run, and `AIChatAgent` warns once at start when a subclass overrides `continueLastTurn` (decide recovery in `onChatRecovery`).
+  - When a recovered `AIChatAgent` reply is waiting on a client tool or approval, its recovery ends at once with `chat:recovery:skipped` and reason `awaiting_client_interaction`, and the client's answer starts an ordinary continuation.
+  - In that case tabs are sent `cf_agent_chat_recovering` off before `cf_agent_message_updated`.
+  - A stalled `AIChatAgent` stream whose recovery `onChatRecovery` declines sends tabs `cf_agent_chat_recovering` on and then off.
+  - A turn cut off before the upgrade is carried onto the new chat module under its request id, with the recovery budget of a new turn.
+  - A stopped reply that was waiting to be retried is stored before the next request's question, and every tab is told the request ended.
+  - A `Think` turn that makes no progress for `chatRecovery.noProgressTimeoutMs` during recovery is given up with `no_progress_timeout`.
+  - A clear while a request waits to be tried again ends that request on every tab, with outcome `aborted`.
+  - A recovery that a clear of the chat ends is reported as `chat:recovery:skipped` with reason `cleared`; the previous release reported it as `chat:recovery:failed`, or as `chat:recovery:skipped` with reason `conversation_changed` when the clear came right after a reset had cut the recovery attempt.
+  - A message queued behind a streaming `AIChatAgent` reply is answered after a deploy or restart cuts that reply; on 0.12 it was stored and never got a reply of its own. A message queued on 0.12 at the moment the upgrade lands is still stored without a reply.
+  - Think: a client tool's result or an approval that the tab sends just after its reply stalled is kept, also when the agent restarts again before the reply is recovered, and the recovered reply continues with it, where the call stayed open and the reply was not continued.
+  - An approval or a denial sent while the reply that asked for it is still streaming is kept when the agent restarts before that reply is stored, where it was lost: the call went back to waiting for approval, or (Think, sometimes) ended as an error, and the tool never ran.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Chat turns.
+
+  - **Upgrade `agents`, `@cloudflare/ai-chat` and `@cloudflare/think` together.** `agents/chat` is internal support for `@cloudflare/ai-chat` and `@cloudflare/think`, and its exports are not kept between releases: `@cloudflare/ai-chat` and `@cloudflare/think` require `agents` 0.35.0 or later, and an older pairing fails at bundle time with a missing export.
+  - An agent created on the previous release has its storage migrated in place at its first start on this one, once. See [Upgrading from @cloudflare/ai-chat 0.12](https://github.com/cloudflare/agents/blob/main/docs/agents/chat-agents.md#upgrading-from-cloudflareai-chat-012) and [Upgrading Think from 0.24](https://github.com/cloudflare/agents/blob/main/docs/think/index.md#upgrading-from-024).
+  - Rolling back to the previous release after this one has run is not supported.
+  - A message sent while a turn runs is stored when its own turn starts, so the transcript reads `U1, A1, U2, A2`.
+  - Waiting messages are dropped only by a clear, and a cancelled or superseded one stays so across a restart ([#2928](https://github.com/cloudflare/agents/issues/2928)).
+  - A stop also drops waiting auto-continuations, an `aborted` result carries `reason: "stopped"` or `"interrupted"`, and an `autoContinue` tool result answered just before a restart still continues the reply ([#3101](https://github.com/cloudflare/agents/issues/3101), [#3142](https://github.com/cloudflare/agents/issues/3142)).
+  - New events: `chat:request:failed`, `chat:stream:stalled`, `chat:continuation:dropped`, and Think's `tool:result`, `tool:approval`, `message:cancel`.
+  - A tool answer that arrives while a continuation runs schedules the next continuation, which starts one coalesce window after the running reply ends; a stop that drops it reports its own request id.
+  - A tab that asks to resume right after answering a client tool is told to wait for the continuation, even when the answer is still being stored.
+  - A resume request that names several requests gets the end of each one that ended, not only the newest, also when the tab is parked on a continuation or offered a pending error.
+  - A tab that answers a tool call is no longer sent its continuation's end a second time when the continuation ends before the tab acknowledges the offer.
+  - After a tool answer or an approval, the continuation's chunks reach each tab once, live, the tab that answered included.
+  - An `AIChatAgent` request whose `onChatMessage` returns no response ends with `outcome: "skipped"`.
+  - An `AIChatAgent` turn that recovery gives up on reports its end to `onChatResponse` once, with `status: "error"` and the terminal message, after `onExhausted`.
+  - `AIChatAgent` turns store their messages directly, so a `persistMessages` override no longer sees a turn's writes.
+  - A request context over the row budget is not kept in memory.
+  - A tab that reconnects learns how a request ended by naming it in its resume request, as the client does; a tab that names none is told of the newest end only when it was an error.
+  - A reply that completed is kept as stored, and `Think` leaves the reasoning it ends in out of the model request only; a reply cut off in its reasoning is still removed. See [Reasoning at the end of a reply](https://github.com/cloudflare/agents/blob/main/docs/agents/client-tools-continuation.md#reasoning-at-the-end-of-a-reply).
+  - A client that reconnects after a reply ended in an error is sent the stored messages, which hold the partial reply, and then the error; the reply's chunks are not replayed.
+  - A chat turn on an agent that is already running costs less SQL than on the previous release, and the same from 1 to 500 turns: about 60 statements and 56 rows read on `AIChatAgent` (was 99 and 78), about 64 and 54 on `Think` (was 84 and 71); an agent's start with its first turn costs less too.
+  - Think's Workers and React tests, `AIChatAgent` and the React hooks pass on the current AI SDK 7.x releases (`ai` 7.0.187 and `@ai-sdk/react` 4.0.192 when measured); Think's recorded messenger replays were not run on them. On them think 0.24 leaves a paused `execute` execution `input-available` after an approval or a rejection and fails `chat()` client tools over RPC.
+  - `AIChatAgent` traces each turn: one `invoke_agent` span for each `onChatMessage` call, with the turn's attributes, and a model call wrapped with `wrapAISDK` nests under it instead of opening its own. See [What an AIChatAgent trace shows](https://github.com/cloudflare/agents/blob/main/docs/agents/observability.md#what-an-aichatagent-trace-shows).
+  - `AIChatAgent` no longer opens the `clear_previous_chat_state`, `restore_chat_request_context` and `initialize_resumable_stream` spans (their steps are gone), and its turn spans carry no `cloudflare.agents.turn.generation`; `persist_chat_result` covers storing the reply only.
+
+- [#3184](https://github.com/cloudflare/agents/pull/3184) [`ab6072e`](https://github.com/cloudflare/agents/commit/ab6072ecceaa1c3ea25cc7313d2e04c4d5fd1c86) Thanks [@mattzcarey](https://github.com/mattzcarey)! - Clients.
+
+  - `useAgent` and `AgentClient` wait up to 15 s for the handshake (was 4 s) and spread their reconnects.
+  - A tab joining a running reply gets live chunks, and each request's end once, also after a stop or reconnect ([#2703](https://github.com/cloudflare/agents/issues/2703), [#3068](https://github.com/cloudflare/agents/issues/3068), [#3074](https://github.com/cloudflare/agents/issues/3074), [#3135](https://github.com/cloudflare/agents/issues/3135), [#3064](https://github.com/cloudflare/agents/issues/3064)).
+  - A request's end is sent once to a socket, and a tab that asks to resume a request whose end it already has is told there is nothing to resume.
+  - A tab that opens a sub-agent's chat while a reply streams no longer shows a chunk of the reply as a second message.
+  - After a reconnect, `useAgentChat` shows an accepted turn as busy, and Stop cancels it ([#2741](https://github.com/cloudflare/agents/issues/2741)).
+  - A client reconnecting to a sub-agent before its old socket closed gets frames ([#2709](https://github.com/cloudflare/agents/issues/2709)).
+  - After a sub-agent's reply is recovered from an interruption, the chat shown in a tab that stayed connected to it matches the stored reply without a reload.
+  - While a reply is recovered after the connection dropped, `useAgentChat` no longer reports the `error` status or calls `onError`; it reports them only if the reply cannot be resumed.
+  - A sub-agent's `connection.setState()` holds across the next message on the same connection.
+  - While a reply is recovered after an interruption, `useAgentChat` shows it as one message while it streams; with current AI SDK versions it showed a second message until the reply ended.
+  - After a chat is cleared, `useAgentChat` reports `ready`; a failed reply's `error` status stayed after the clear.
+  - With current AI SDK versions, `useAgentChat` keeps reporting a failed reply as `error` after a reconnect finds nothing to resume, and reports `submitted` for a message sent while such a check ends; it reported `ready` in both cases.
+
 ## 0.12.3
 
 This release fixes chat races across tabs and during recovery, so stop, clear, regenerate and resume do what the user asked even while another tab or a recovery is streaming. A chat request cancelled while it waits in the queue no longer runs, and when `onError` returns instead of throwing, `AIChatAgent` passes the original error on. No changes are needed to upgrade.
