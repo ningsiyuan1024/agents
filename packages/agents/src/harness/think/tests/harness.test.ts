@@ -952,6 +952,36 @@ describe("ThinkHarness turns", () => {
     expect(text(result)).toBe("echo: transient once");
   });
 
+  it("retries a model stream that closes before its finish chunk", async () => {
+    const stub = fresh();
+    const result = await stub.prompt("cut stream");
+    expect(result.status).toBe("done");
+    expect((await stub.messages()).at(-1)).toMatch(/partial.*continued/);
+    expect(await stub.modelCalls()).toBe(2);
+  });
+
+  it("keeps a truncated response unanswered when the app declines recovery", async () => {
+    const stub = fresh();
+    await stub.classifyEveryErrorAsFail();
+    const result = await stub.prompt("cut stream");
+    expect(result.status).toBe("unanswered");
+    expect(await stub.modelCalls()).toBe(1);
+  });
+
+  it("accepts a provider finish with reason other and no raw reason", async () => {
+    const stub = fresh();
+    expect(text(await stub.prompt("explicit other finish"))).toBe("complete");
+    expect(await stub.modelCalls()).toBe(1);
+  });
+
+  it("keeps an executed tool result when the next model stream is cut", async () => {
+    const stub = fresh();
+    const result = await stub.prompt("multiply then cut");
+    expect(result.status).toBe("done");
+    expect(await stub.modelCalls()).toBe(3);
+    expect(await stub.multiplyRuns()).toBe(1);
+  });
+
   it("ends a turn on a platform transient when the app's classifier says fail", async () => {
     const stub = fresh();
     await stub.classifyEveryErrorAsFail();
