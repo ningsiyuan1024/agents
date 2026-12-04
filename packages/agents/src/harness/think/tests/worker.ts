@@ -131,7 +131,10 @@ type StreamPart =
   | { type: "tool-input-delta"; id: string; delta: string }
   | {
       type: "finish";
-      finishReason: { raw: string; unified: "stop" | "tool-calls" | "error" };
+      finishReason: {
+        raw: string | undefined;
+        unified: "stop" | "tool-calls" | "error" | "other";
+      };
       logprobs: undefined;
       usage: typeof usage;
     }
@@ -1139,6 +1142,11 @@ export class ThinkHarnessTestObject extends DurableObject<Cloudflare.Env> {
     }
     const firstText = contentText(first?.content);
     if (
+      (firstText === "cut stream" && this.prompts.length === 1) ||
+      (firstText === "multiply then cut" && this.prompts.length === 2)
+    ) {
+      parts = textReply("partial").slice(0, -2);
+    } else if (
       last?.role === "tool" &&
       firstText === "multiply then overflow" &&
       !this.#toolOverflowed
@@ -1280,6 +1288,7 @@ export class ThinkHarnessTestObject extends DurableObject<Cloudflare.Env> {
         parts = callReply([{ name: "approve_gate" }]);
       } else if (
         text === "multiply and gate" ||
+        text === "multiply then cut" ||
         text === "multiply then overflow" ||
         text === "multiply then fail"
       ) {
@@ -1387,6 +1396,16 @@ export class ThinkHarnessTestObject extends DurableObject<Cloudflare.Env> {
         parts = [
           { type: "stream-start", warnings: [] },
           { type: "error", error: new Error("aborted") }
+        ];
+      } else if (text === "explicit other finish") {
+        parts = [
+          ...textReply("complete").slice(0, -1),
+          {
+            type: "finish",
+            finishReason: { unified: "other", raw: undefined },
+            logprobs: undefined,
+            usage
+          }
         ];
       } else if (text === "transient once" && !this.#transientThrown) {
         // A platform blip on the first call only: the turn is tried again.
